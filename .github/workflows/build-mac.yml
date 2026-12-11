@@ -1,0 +1,22 @@
+name: build-mac
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: deps
+        run: pip install pyinstaller slack_sdk pillow imageio_ffmpeg
+      - name: build
+        run: pyinstaller --onefile --console --name saok-mac --hidden-import slack_bridge --hidden-import collector --hidden-import 허가 --hidden-import tg_reader --hidden-import slack_sdk --hidden-import slack_sdk.socket_mode.builtin --exclude-module telethon 사옥서버.py
+      - name: check
+        run: ls -la dist && file dist/saok-mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: saok-mac
+          path: dist/saok-mac
