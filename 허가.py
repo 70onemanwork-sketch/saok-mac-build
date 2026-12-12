@@ -1,6 +1,6 @@
 # 허가.py — 복제본 켜고 끄기 (깃허브 허락 파일) · 회장님이 끄면 멈춤, 켜면 다시. 1시간마다 확인
 # 허락 주소(allowUrl)가 없으면(원본·시험) 늘 켜짐. 되돌리기: 사옥설정.json 에서 allowUrl 빼기
-import json, os, sys, time, threading, hashlib, urllib.request, platform, uuid
+import json, os, sys, time, threading, hashlib, urllib.request, platform, uuid, subprocess, re
 
 HERE = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
 
@@ -22,8 +22,59 @@ PRIV = os.path.join(os.path.expanduser("~"), ".saok_clone")
 STATE = os.path.join(PRIV, "허가상태.json")
 
 
+def _hw_uuid():
+    # OS 가 주는 '안 바뀌는 하드웨어 고정값'. 맥=IOPlatformUUID, 윈도우=MachineGuid, 리눅스=machine-id
+    try:
+        s = platform.system()
+        if s == "Darwin":
+            out = subprocess.check_output(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"],
+                                          stderr=subprocess.DEVNULL).decode("utf-8", "ignore")
+            m = re.search(r'"IOPlatformUUID"\s*=\s*"([^"]+)"', out)
+            return m.group(1) if m else ""
+        if s == "Windows":
+            try:
+                import winreg
+                k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography")
+                v, _ = winreg.QueryValueEx(k, "MachineGuid")
+                winreg.CloseKey(k)
+                if v:
+                    return v
+            except Exception:
+                pass
+            out = subprocess.check_output(["wmic", "csproduct", "get", "uuid"],
+                                          stderr=subprocess.DEVNULL).decode("utf-8", "ignore")
+            vals = [x.strip() for x in out.splitlines() if x.strip() and "UUID" not in x.upper()]
+            return vals[0] if vals else ""
+        for p in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
+            if os.path.exists(p):
+                return open(p, encoding="utf-8", errors="ignore").read().strip()
+    except Exception:
+        pass
+    return ""
+
+
 def device_id():
-    return hashlib.sha256(f"{uuid.getnode()}|{platform.node()}".encode()).hexdigest()[:16]
+    # 한 번 정해지면 안 바뀌게 한다. ① 저장된 값 → ② OS 하드웨어 고정값 → ③ 그래도 없으면 새로 만들어 저장.
+    idf = os.path.join(PRIV, "기기번호.txt")
+    try:
+        if os.path.exists(idf):
+            v = open(idf, encoding="utf-8").read().strip()
+            if v:
+                return v
+    except Exception:
+        pass
+    hw = _hw_uuid()
+    if hw:
+        v = hashlib.sha256(("hw|" + hw).encode()).hexdigest()[:16]
+    else:
+        v = hashlib.sha256((str(uuid.getnode()) + "|" + platform.node() + "|" + uuid.uuid4().hex).encode()).hexdigest()[:16]
+    try:
+        os.makedirs(PRIV, exist_ok=True)
+        with open(idf, "w", encoding="utf-8") as f:
+            f.write(v)
+    except Exception:
+        pass
+    return v
 
 
 DID = device_id()
