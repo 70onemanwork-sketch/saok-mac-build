@@ -3147,6 +3147,13 @@ _lic_gate0 = Handler.gate
 
 def _lic_gate(self):
     try:
+        if _LIC is not None and self.path.split("?",1)[0] == "/api/lic":
+            import json as _j
+            self.html(200, _j.dumps(_LIC.info(), ensure_ascii=False))
+            return False
+    except Exception:
+        pass
+    try:
         if _LIC is not None and not _LIC.ok():
             self.html(403, _BLOCK_HTML.replace("__DID__", getattr(_LIC, "DID", "")))
             return False

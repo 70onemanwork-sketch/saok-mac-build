@@ -11,9 +11,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: deps
-        run: pip install pyinstaller slack_sdk pillow imageio_ffmpeg
+        run: pip install pyinstaller slack_sdk pillow imageio_ffmpeg certifi
       - name: build
-        run: pyinstaller --onefile --console --name saok-mac --hidden-import slack_bridge --hidden-import collector --hidden-import 허가 --hidden-import tg_reader --hidden-import slack_sdk --hidden-import slack_sdk.socket_mode.builtin --exclude-module telethon 사옥서버.py
+        run: pyinstaller --onefile --console --name saok-mac --hidden-import slack_bridge --hidden-import collector --hidden-import 허가 --hidden-import certifi --hidden-import tg_reader --hidden-import slack_sdk --hidden-import slack_sdk.socket_mode.builtin --exclude-module telethon 사옥서버.py
       - name: check
         run: ls -la dist && file dist/saok-mac
       - uses: actions/upload-artifact@v4

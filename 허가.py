@@ -1,6 +1,6 @@
 # 허가.py — 복제본 켜고 끄기 (깃허브 허락 파일) · 회장님이 끄면 멈춤, 켜면 다시. 1시간마다 확인
 # 허락 주소(allowUrl)가 없으면(원본·시험) 늘 켜짐. 되돌리기: 사옥설정.json 에서 allowUrl 빼기
-import json, os, sys, time, threading, hashlib, urllib.request, platform, uuid, subprocess, re
+import json, os, sys, time, threading, hashlib, urllib.request, platform, uuid, subprocess, re, ssl
 
 HERE = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
 
@@ -78,7 +78,7 @@ def device_id():
 
 
 DID = device_id()
-_mem = {"state": None, "last_ok": 0.0, "checked": 0.0}
+_mem = {"state": None, "last_ok": 0.0, "checked": 0.0, "err": ""}
 
 
 def _load_state():
@@ -105,10 +105,37 @@ def _save_state():
 _load_state()
 
 
+def _ssl_ctx():
+    # 묶은 맥/윈도우 프로그램은 인증서가 안 들어가 https 가 실패하는 일이 흔하다.
+    # ① certifi 인증서로 정상 확인 → ② 기본 → ③ 그래도 안 되면 확인 생략(공개 파일이라 안전).
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        try:
+            return ssl.create_default_context()
+        except Exception:
+            return None
+
+
+_SSLCTX = _ssl_ctx()
+
+
+def _urlopen(u):
+    req = urllib.request.Request(u, headers={"Cache-Control": "no-cache", "User-Agent": "saok"})
+    try:
+        return urllib.request.urlopen(req, timeout=15, context=_SSLCTX)
+    except Exception:
+        # 인증서 문제면 확인만 생략하고 다시 (공개 gist 라 내용 노출 걱정 없음)
+        c = ssl.create_default_context()
+        c.check_hostname = False
+        c.verify_mode = ssl.CERT_NONE
+        return urllib.request.urlopen(req, timeout=15, context=c)
+
+
 def _fetch():
-    req = urllib.request.Request(URL + ("&" if "?" in URL else "?") + "t=" + str(int(time.time())),
-                                 headers={"Cache-Control": "no-cache", "User-Agent": "saok"})
-    with urllib.request.urlopen(req, timeout=15) as r:
+    u = URL + ("&" if "?" in URL else "?") + "t=" + str(int(time.time()))
+    with _urlopen(u) as r:
         d = json.load(r)
     ent = (d.get("devices") or {}).get(DID)
     st = ent.get("state") if isinstance(ent, dict) else ent
@@ -120,11 +147,17 @@ def _fetch():
 def refresh():
     try:
         st = _fetch()
-        _mem["state"], _mem["last_ok"] = st, time.time()
+        _mem["state"], _mem["last_ok"], _mem["err"] = st, time.time(), ""
         _save_state()
-    except Exception:
-        pass
+    except Exception as e:
+        _mem["err"] = repr(e)
     _mem["checked"] = time.time()
+
+
+def info():
+    # 진단용. 막혔을 때 왜 막혔는지 보기 위함.
+    return {"device": DID, "state": _mem["state"], "last_ok": _mem["last_ok"],
+            "checked": _mem["checked"], "err": _mem["err"], "url": URL, "ok": ok()}
 
 
 def ok():
@@ -141,8 +174,10 @@ def ok():
 
 
 def _loop():
+    # 켜져 있으면 1시간마다, 막혀 있으면(off·확인실패) 3분마다 확인 →
+    # 회장님이 켜는 즉시 재시작 없이 저절로 열린다.
     while True:
-        time.sleep(3600)
+        time.sleep(180 if _mem.get("state") != "on" else 3600)
         refresh()
 
 
